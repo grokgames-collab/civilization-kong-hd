@@ -12,6 +12,13 @@ The download is one self-contained HTML file. Open it in any modern browser and 
 | ![Title](screens/title.jpg) | ![Select](screens/select.jpg) | ![Mesopotamia](screens/level1.jpg) |
 | ![China](screens/level4.jpg) | ![Greece](screens/level5.jpg) | ![Ending](screens/victory_760.jpg) |
 
+### Hand-drawn hero cast
+![Character lineup](screens/character_lineup.jpg)
+
+### Zahi Hawass
+![Zahi Hawass](screens/zahi.jpg)
+
+
 ## How to play
 - **Move:** ← → or A / D  **Climb:** ↑ (ladders climb with UP)  **Jump:** Space
 - **Coin:** C or the COIN button  **Mute:** M  **Pause:** P / Esc
