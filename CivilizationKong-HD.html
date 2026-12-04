@@ -1887,6 +1887,24 @@ const Hero = (() => {
   const memo = {};
   function M(a, b, k) { const key = a + b + k; return memo[key] || (memo[key] = mix(a, b, k)); }
   const SH = c => M(c, SHADOW, 0.42), HI = c => M(c, '#fff6e6', 0.38);
+  // ---------- debug mask mode (automated sprite verification) ----------
+  // DBG = { only: [part names] | null, joints: {} }. Every body part is filled with a flat
+  // colour so a test can count visible pixels per part and measure overlaps.
+  let DBG = null, MK = null;
+  const MCOL = { headB: '#800000', headT: '#ff0000', torso: '#00ff00', armN: '#0000ff', armF: '#ffff00', legN: '#ff00ff', legF: '#00ffff', hammer: '#ff8000' };
+  function part(name) { if (!DBG) return true; MK = MCOL[name]; return !DBG.only || DBG.only.indexOf(name) >= 0; }
+  function rec(ctx, name, root, end) {
+    if (!DBG) return; const T = ctx.getTransform();
+    const a = T.transformPoint({ x: root[0], y: root[1] }), b = T.transformPoint({ x: end[0], y: end[1] });
+    DBG.joints[name] = { root: [a.x, a.y], end: [b.x, b.y] };
+  }
+  const TINT = {};
+  function tinted(sp, col, key) {
+    const k = key + col + sp.width; if (TINT[k]) return TINT[k];
+    const c = document.createElement('canvas'); c.width = sp.width || sp.naturalWidth; c.height = sp.height || sp.naturalHeight;
+    const g = c.getContext('2d'); g.drawImage(sp, 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height);
+    return (TINT[k] = c);
+  }
 
   // ---------- per-character style sheet ----------
   const S = {
@@ -1946,7 +1964,7 @@ const Hero = (() => {
       cp.ellipse((f[0] - an[0]) * k, (f[1] - an[1]) * k, f[2] * k, f[3] * k, 0, 0, TAU);
       ctx.clip(cp);
     }
-    ctx.drawImage(sp, (m[0] - an[0]) * k, (m[1] - an[1]) * k, m[2] * k, m[3] * k);
+    ctx.drawImage(MK ? tinted(sp, MK, name) : sp, (m[0] - an[0]) * k, (m[1] - an[1]) * k, m[2] * k, m[3] * k);
     ctx.restore();
   }
 
@@ -1965,6 +1983,7 @@ const Hero = (() => {
   }
   function ink(ctx, path, lw) {
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    if (MK) { ctx.strokeStyle = MK; ctx.lineWidth = (lw || 0.7) * 0.62; ctx.stroke(path); return; }
     ctx.strokeStyle = INK; ctx.lineWidth = (lw || 0.7) * 0.62; ctx.stroke(path);
     ctx.save(); ctx.translate(0.16, 0.22); ctx.lineWidth = (lw || 0.7) * 0.42; ctx.stroke(path); ctx.restore();
   }
@@ -1972,6 +1991,7 @@ const Hero = (() => {
   function paint(ctx, path, base, o) {
     o = o || {};
     const sd = o.sd == null ? 0.9 : o.sd;
+    if (MK) { ctx.fillStyle = MK; ctx.fill(path); ink(ctx, path, o.lw); return; }
     ctx.save(); ctx.clip(path);
     ctx.fillStyle = o.shadow || SH(base); ctx.fill(path);
     ctx.save(); ctx.translate(-sd, -sd * 0.85); ctx.fillStyle = base; ctx.fill(path); ctx.restore();
@@ -2028,15 +2048,15 @@ const Hero = (() => {
     paint(ctx, p, skin, { sd: 0.45, lw: 0.55 });
     const th = new Path2D(); th.ellipse(-0.4, -r * 0.75, r * 0.42, r * 0.34, -0.5, 0, TAU);
     paint(ctx, th, skin, { sd: 0.25, lw: 0.45 });
-    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(-r * 0.2, -r * 0.3, r * 0.28, 0, TAU); ctx.fill();
+    if (!MK) { ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(-r * 0.2, -r * 0.3, r * 0.28, 0, TAU); ctx.fill(); }
     ctx.restore();
   }
   function hook(ctx, x, y, ang) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(ang || 0);
     const cuff = new Path2D(); cuff.ellipse(0, 0, 1.2, 1.5, 0, 0, TAU); paint(ctx, cuff, '#6a4a2a', { sd: 0.3, lw: 0.5 });
     ctx.lineCap = 'round';
-    ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(0.6, 0); ctx.lineTo(1.6, 0); ctx.arc(2.6, 1.0, 1.25, Math.PI * 1.15, Math.PI * 2.55); ctx.stroke();
-    ctx.strokeStyle = '#dfe4ee'; ctx.lineWidth = 0.6; ctx.stroke();
+    ctx.strokeStyle = MK || INK; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(0.6, 0); ctx.lineTo(1.6, 0); ctx.arc(2.6, 1.0, 1.25, Math.PI * 1.15, Math.PI * 2.55); ctx.stroke();
+    if (!MK) { ctx.strokeStyle = '#dfe4ee'; ctx.lineWidth = 0.6; ctx.stroke(); }
     ctx.restore();
   }
   const SHOE = [[-1.5, 0.1], [-1.6, -1.7], [0.2, -2.2], [1.8, -1.6], [3.4, -0.9], [3.3, 0.3], [-1.2, 0.45]];
@@ -2045,7 +2065,7 @@ const Hero = (() => {
     ctx.save(); ctx.translate(x, y); ctx.rotate(pitch || 0);
     const p = blob(boot ? BOOT : SHOE);
     paint(ctx, p, col, { sd: 0.5, lw: 0.6, hl: [0.6, -1.5, 2.2], hla: 0.45 });
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-1.3, -0.15, 4.5, 0.55);
+    if (!MK) { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-1.3, -0.15, 4.5, 0.55); }
     ctx.restore();
   }
 
@@ -2092,11 +2112,16 @@ const Hero = (() => {
   //  SKELETON (facing +x, feet at y=0, logical px). Three-quarter-front body
   //  to match the painted heads: both shoulders sit on the torso edges.
   // =====================================================================
-  const NK = [0.5, -14.0];                   // head anchor (chin / neck)
-  const SHN = [3.7, -12.7], SHF = [-3.5, -12.7]; // near / far shoulder
+  const NK = [0.5, -15.0];                   // head anchor (chin / neck)
+  const SHN = [4.7, -12.5], SHF = [-4.6, -12.5]; // near / far shoulder: torso top corners
   const HPN = [1.5, -6.6], HPF = [-1.4, -6.6];   // near / far hip
   const HIPC = [0, -6.6];
-  const UA = 3.3, FA = 3.0, THI = 2.95, SHI = 2.85, ANK = 0.9;
+  // highest safe rail grip per character in the back view (keeps hands clear of the hair)
+  let CLIMB_X = 7.8;
+  // back view: head raised (looking up the ladder) so long hair clears the shoulders
+  const BACKLIFT = { mrd: 0, mrsmel: 3.25, mrsd: 2.75, brysa: 2.75, cer: 0, legere: 0 };
+  const CLIMB_HI = { mrd: -15.25, mrsmel: -13.0, mrsd: -13.75, brysa: -13.75, cer: -14.25, legere: -15.75 };
+  const UA = 3.6, FA = 3.3, THI = 2.95, SHI = 2.85, ANK = 0.9;
 
   // 2-bone IK choosing the elbow/knee solution closest to a preferred direction
   function ik2(a, b, l1, l2, pref) {
@@ -2117,8 +2142,14 @@ const Hero = (() => {
   // ---------- torso (3/4 front, centre line at x≈0.9) ----------
   const T3 = [[-3.3, -14.0], [0.7, -14.6], [4.0, -14.0], [4.7, -12.7], [4.4, -9.6], [3.9, -6.8], [3.6, -5.5, 1], [-3.5, -5.5, 1], [-3.8, -6.8], [-4.3, -9.6], [-4.6, -12.7]];
   const HP3 = [[-3.7, -7.0], [3.8, -7.0], [4.0, -4.6], [0.3, -4.0], [-3.9, -4.6]];
+  function neck(ctx, s, cx, lift) {
+    const top = -15.6 - (lift || 0);
+    const p = blob([[cx - 1.5, top], [cx + 1.5, top], [cx + 1.4, -13.4, 1], [cx - 1.4, -13.4, 1]]);
+    paint(ctx, p, M(s.skin, SHADOW, 0.18), { sd: 0.3, lw: 0.5 });
+  }
   function torsoFront(ctx, s, st, br) {
     const cl = st.cloth;
+    neck(ctx, s, 0.6);
     paint(ctx, blob(HP3), s.pants, { sd: 0.6, lw: 0.6, detail: () => { ctx.strokeStyle = SH(s.pants); ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(0.4, -6.8); ctx.lineTo(0.3, -4.2); ctx.stroke(); } });
     ctx.save(); ctx.translate(0, -5.5); ctx.scale(1, br); ctx.translate(0, 5.5);
     const tp = blob(T3);
@@ -2128,15 +2159,15 @@ const Hero = (() => {
         ctx.strokeStyle = s.rim; ctx.globalAlpha = 0.45; ctx.lineWidth = 1.0; ctx.save(); ctx.translate(-0.55, 0); ctx.stroke(tp); ctx.restore(); ctx.globalAlpha = 1;
       }
     });
-    outfitFront(ctx, s, cl);
+    if (!MK) outfitFront(ctx, s, cl);
     ctx.restore();
   }
   // coat skirt / peplum: drawn after the near leg so thighs sit underneath the hem
   function skirtFront(ctx, s, st) {
     const cl = st.cloth;
     if (s.top === 'trench') {
-      const sk = blob([[-4.0, -6.6], [4.1, -6.6], [4.8 - cl * 0.3, -2.5, 1], [1.2, -2.1], [-4.6 + cl * 1.2, -2.5 + Math.abs(cl) * 0.5, 1]]);
-      paint(ctx, sk, s.shirt, { sd: 0.7, lw: 0.6, detail: () => { ctx.strokeStyle = SH(s.shirt); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(1.2, -6.4); ctx.lineTo(1.2, -2.2); ctx.stroke(); ctx.fillStyle = '#3a2a1a'; ctx.beginPath(); ctx.arc(-0.1, -5.2, 0.33, 0, TAU); ctx.arc(2.3, -5.2, 0.33, 0, TAU); ctx.fill(); } });
+      const sk = blob([[-4.0, -6.6], [4.1, -6.6], [4.7 - cl * 0.3, -3.6, 1], [1.2, -3.3], [-4.5 + cl * 1.0, -3.6 + Math.abs(cl) * 0.4, 1]]);
+      paint(ctx, sk, s.shirt, { sd: 0.7, lw: 0.6, detail: () => { ctx.strokeStyle = SH(s.shirt); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(1.2, -6.4); ctx.lineTo(1.2, -3.4); ctx.stroke(); ctx.fillStyle = '#3a2a1a'; ctx.beginPath(); ctx.arc(-0.1, -5.2, 0.33, 0, TAU); ctx.arc(2.3, -5.2, 0.33, 0, TAU); ctx.fill(); } });
     }
     if (s.top === 'blouse') paint(ctx, blob([[-3.9, -6.4], [4.0, -6.4], [4.7, -4.5, 1], [2.2, -4.0], [0.2, -4.4], [-1.9, -4.0], [-4.5 + cl * 0.5, -4.5, 1]]), s.shirt, { sd: 0.6, lw: 0.6 });
   }
@@ -2194,9 +2225,10 @@ const Hero = (() => {
 
   // back view (climbing). Shoulders at ±3.7.
   const TB = [[-3.9, -14.0], [0, -14.4], [3.9, -14.0], [4.6, -12.7], [4.3, -9.6], [3.8, -5.5, 1], [-3.8, -5.5, 1], [-4.3, -9.6], [-4.6, -12.7]];
-  function torsoBack(ctx, s, cl) {
+  function torsoBack(ctx, s, cl, lift) {
+    neck(ctx, s, 0, lift);
     paint(ctx, blob([[-3.8, -7.0], [3.8, -7.0], [3.9, -4.4], [-3.9, -4.4]]), s.pants, { sd: 0.5, lw: 0.6, detail: () => { ctx.strokeStyle = SH(s.pants); ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(0, -6.8); ctx.lineTo(0, -4.4); ctx.stroke(); } });
-    if (s.top === 'trench') paint(ctx, blob([[-4.0, -7.4], [4.0, -7.4], [4.8, -2.4, 1], [0.0, -2.0], [-4.8, -2.4, 1]]), s.shirt, { sd: 0.6, lw: 0.6, detail: () => { ctx.strokeStyle = SH(s.shirt); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(0, -2.2); ctx.stroke(); } });
+    if (s.top === 'trench') paint(ctx, blob([[-4.0, -7.4], [4.0, -7.4], [4.7, -3.5, 1], [0.0, -3.2], [-4.7, -3.5, 1]]), s.shirt, { sd: 0.6, lw: 0.6, detail: () => { ctx.strokeStyle = SH(s.shirt); ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(0, -3.4); ctx.stroke(); } });
     if (s.top === 'blouse') paint(ctx, blob([[-3.9, -7.3], [3.9, -7.3], [4.7, -4.4, 1], [0, -4.0], [-4.7, -4.4, 1]]), s.shirt, { sd: 0.5, lw: 0.6 });
     paint(ctx, blob(TB), s.shirt, {
       sd: 0.9, lw: 0.7, hl: [-1.5, -12, 4], hla: 0.3, detail: () => {
@@ -2217,141 +2249,156 @@ const Hero = (() => {
   }
 
   // ---------- limbs ----------
-  // arm: shoulder cap + upper arm + forearm + hand, drawn once. pref = elbow direction
-  function arm(ctx, s, sh, hnd, pref, far, isHookSide) {
+  // arm: upper arm + forearm + hand, drawn exactly once. pref = elbow direction.
+  function arm(ctx, s, sh, hnd, pref, name, isHook) {
+    if (!part(name)) return null;
+    rec(ctx, name, sh, hnd);
+    const far = name === 'armF';
     const r = ik2(sh, hnd, UA, FA, pref);
     const j = r.j, e = r.e;
-    const col = far ? SH(s.shirt) : M(s.shirt, SHADOW, 0.08);
-    const skin = far ? M(s.skin, SHADOW, 0.22) : s.skin;
-    const stripes = s.top === 'pirate' ? (L) => { ctx.fillStyle = s.stripe; ctx.globalAlpha = 0.85; ctx.save(); ctx.clip(L.p); for (let k = 0.2; k < 1; k += 0.27) { const x = lerp(sh[0], e[0], k), y = lerp(sh[1], e[1], k); ctx.beginPath(); ctx.arc(x, y, 1.6, 0, TAU); ctx.fill(); } ctx.restore(); ctx.globalAlpha = 1; } : null;
+    const col = far ? M(s.shirt, SHADOW, 0.24) : M(s.shirt, SHADOW, 0.06);
+    const skin = far ? M(s.skin, SHADOW, 0.16) : s.skin;
+    const stripes = s.top === 'pirate' ? (L) => { ctx.fillStyle = s.stripe; ctx.globalAlpha = 0.85; ctx.save(); ctx.clip(L.p); for (let k = 0.2; k < 1; k += 0.27) { const x = lerp(sh[0], e[0], k), y = lerp(sh[1], e[1], k); ctx.beginPath(); ctx.arc(x, y, 1.5, 0, TAU); ctx.fill(); } ctx.restore(); ctx.globalAlpha = 1; } : null;
     if (s.roll) {
-      limb(ctx, j, [(j[0] + e[0]) / 2, (j[1] + e[1]) / 2], e, 2.0, 1.85, 1.7, skin);
-      limb(ctx, sh, [(sh[0] + j[0]) / 2, (sh[1] + j[1]) / 2], [j[0] + (j[0] - sh[0]) * 0.12, j[1] + (j[1] - sh[1]) * 0.12], 2.9, 2.6, 2.5, col);
+      limb(ctx, j, [(j[0] + e[0]) / 2, (j[1] + e[1]) / 2], e, 1.9, 1.75, 1.6, skin);
+      limb(ctx, sh, [(sh[0] + j[0]) / 2, (sh[1] + j[1]) / 2], [j[0] + (j[0] - sh[0]) * 0.14, j[1] + (j[1] - sh[1]) * 0.14], 2.7, 2.45, 2.35, col);
     } else {
-      limb(ctx, sh, j, e, 2.9, 2.5, 2.2, col, stripes ? { detail: stripes } : null);
+      limb(ctx, sh, j, e, 2.7, 2.35, 2.05, col, stripes ? { detail: stripes } : null);
     }
     const ha = Math.atan2(e[1] - j[1], e[0] - j[0]);
-    if (isHookSide) hook(ctx, e[0], e[1], ha);
-    else hand(ctx, e[0] + Math.cos(ha) * 0.7, e[1] + Math.sin(ha) * 0.7, skin, ha);
+    if (isHook) hook(ctx, e[0], e[1], ha);
+    else hand(ctx, e[0] + Math.cos(ha) * 0.6, e[1] + Math.sin(ha) * 0.6, skin, ha, 1.5);
     return r;
   }
-  // leg: thigh + shin + shoe. foot = ground contact point (sole), pref = knee direction
-  function leg(ctx, s, hip, foot, pref, far, pitch, back) {
+  // leg: thigh + shin + shoe. foot = sole contact point, pref = knee direction
+  function leg(ctx, s, hip, foot, pref, name, pitch, back) {
+    if (!part(name)) return null;
+    rec(ctx, name, hip, foot);
+    const far = name === 'legF';
     const ank = [foot[0], foot[1] - ANK];
     const r = ik2(hip, ank, THI, SHI, pref);
-    const col = far ? SH(s.pants) : s.pants;
-    limb(ctx, hip, r.j, r.e, 3.2, 2.8, 2.5, col);
+    const col = far ? M(s.pants, SHADOW, 0.3) : s.pants;
+    limb(ctx, hip, r.j, r.e, 3.1, 2.75, 2.45, col);
     if (back) { const p = new Path2D(); p.ellipse(r.e[0], r.e[1] + 0.2, 1.8, 1.3, 0, 0, TAU); paint(ctx, p, far ? SH(s.shoe) : s.shoe, { sd: 0.4, lw: 0.55 }); }
     else shoe(ctx, r.e[0] - 0.3, r.e[1] + ANK, pitch || 0, far ? SH(s.shoe) : s.shoe, s.boots);
     return r;
   }
 
-  // ---------- pose solver: returns skeleton targets for the current frame ----------
+  // ---------- pose solver (3/4-front body, both arms always at the torso sides) ----------
   const N = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
-  const ELB_BACK = N(-1, 0.35), KNEE_FWD = N(1, 0.15);
-  function poseSide(o, st) {
+  const L2 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
+  const ELB = N(-0.3, 1), ELBF = N(0.3, 1), KNEE = N(1, 0.12);
+  const OUTN = N(1, 0.35), OUTF = N(-1, 0.35);
+  // relaxed / swing hand targets (outside the torso silhouette)
+  const H_IDLE_N = [6.0, -6.2], H_IDLE_F = [-5.9, -6.2];
+  const H_FWD_N = [7.2, -8.0], H_BACK_N = [5.9, -6.1];
+  const H_FWD_F = [-6.6, -8.0], H_BACK_F = [-7.0, -6.2];
+  function poseFront(o, st) {
     const t = o.t || 0, pose = o.pose, mv = st.mv, air = st.air;
     const p = (o.anim || 0) * 0.75, sw = Math.sin(p), cw = Math.cos(p);
     const br = Math.sin(t * 0.075);
-    const P = { root: [0, 0], lean: st.lean, tilt: st.tilt * 0.7 + br * 0.012 * (1 - mv), farFront: false, hammer: null };
-    // ground locomotion (idle <-> walk)
+    const P = { root: [0, 0], lean: st.lean, tilt: st.tilt * 0.7 + br * 0.012 * (1 - mv), hammer: null };
+    // ground locomotion: idle <-> 8-frame walk (contralateral arm/leg swing)
     P.root[1] = -0.5 * Math.cos(2 * p) * mv + br * 0.15 * (1 - mv);
-    P.fN = [1.6 + sw * 2.5 * mv, -Math.max(0, cw) * 1.1 * mv]; P.fF = [-1.5 - sw * 2.5 * mv, -Math.max(0, -cw) * 1.1 * mv];
+    P.fN = [2.0 + sw * 1.0 * mv, (sw * 0.6 - Math.max(0, cw) * 1.2) * mv]; P.fF = [-2.0 - sw * 1.0 * mv, (-sw * 0.6 - Math.max(0, -cw) * 1.2) * mv];
     P.pN = -cw * 0.2 * mv; P.pF = cw * 0.2 * mv;
-    const aN = (sw < 0 ? -sw * 0.85 : -sw * 0.35) * mv + 0.12 + br * 0.02 * (1 - mv), aF = (sw > 0 ? sw * 0.4 : sw * 0.85) * mv + 0.02;
-    const dn = (sh, a) => { const len = 6.2 - Math.max(0, a) * 1.5; return [sh[0] + Math.sin(a) * len, sh[1] + Math.cos(a) * len]; };
-    P.hN = dn(SHN, aN); P.hF = dn(SHF, aF); P.eN = ELB_BACK; P.eF = ELB_BACK; P.kN = KNEE_FWD; P.kF = KNEE_FWD;
-    // airborne: rise (reach up/forward, knee tuck) -> fall (arms flail up/out, legs dangle)
+    const kN = (1 - sw) / 2, kF = (1 + sw) / 2; // near arm forward when near leg is back
+    const bb = br * 0.15 * (1 - mv);
+    P.hN = L2([H_IDLE_N[0], H_IDLE_N[1] + bb], L2(H_BACK_N, H_FWD_N, kN), mv);
+    P.hF = L2([H_IDLE_F[0], H_IDLE_F[1] + bb], L2(H_BACK_F, H_FWD_F, kF), mv);
+    P.eN = ELB; P.eF = ELBF; P.kN = KNEE; P.kF = KNEE;
+    // airborne: rise = arms up in a V, fall = arms out/up flailing, legs dangle
     if (air > 0.01) {
-      const vyk = clamp(st.vyS / 4.5, -1, 1), up = (1 - vyk) / 2, wig = Math.sin(t * 0.5);
-      const hN = [lerp(8.8 + wig * 0.4, 8.4, up), lerp(-14.6 - wig * 0.5, -16.2, up)];
-      const hF = [lerp(-8.8 - wig * 0.4, -8.0, up), lerp(-14.8 + wig * 0.5, -8.8, up)];
-      const fN = [lerp(2.4, 3.3, up), lerp(-0.6 + wig * 0.3, -3.0, up)], fF = [lerp(-2.4, -2.3, up), lerp(-0.2 - wig * 0.3, -0.5, up)];
-      const L2 = (a, b) => [lerp(a[0], b[0], air), lerp(a[1], b[1], air)];
-      P.hN = L2(P.hN, hN); P.hF = L2(P.hF, hF); P.fN = L2(P.fN, fN); P.fF = L2(P.fF, fF);
-      P.eN = N(0.25, 1); P.eF = N(lerp(-0.3, -1, up), 1);
-      P.pN = lerp(P.pN, lerp(0.25, -0.25, up), air); P.pF = lerp(P.pF, 0.35, air);
+      const vyk = clamp(st.vyS / 4.5, -1, 1), up = (1 - vyk) / 2, wig = Math.sin(t * 0.5) * 0.4;
+      const hN = [lerp(10.2, 9.3, up), lerp(-14.6 + wig, -17.4, up)];
+      const hF = [lerp(-10.1, -9.2, up), lerp(-14.8 - wig, -17.3, up)];
+      const fN = [lerp(2.3, 3.0, up), lerp(-0.5, -2.8, up)], fF = [lerp(-2.2, -2.1, up), lerp(-0.1, -0.6, up)];
+      P.hN = L2(P.hN, hN, air); P.hF = L2(P.hF, hF, air); P.fN = L2(P.fN, fN, air); P.fF = L2(P.fF, fF, air);
+      if (air > 0.5) { P.eN = OUTN; P.eF = OUTF; }
+      P.pN = lerp(P.pN, lerp(0.25, -0.2, up), air); P.pF = lerp(P.pF, 0.3, air);
     }
-    // crouch: landing squash or jump anticipation
+    // crouch: jump anticipation (arms swung back/out) or landing squash (arms out for balance)
     const c = pose === 'crouch' ? 1 : clamp(o.squash || 0, 0, 1);
     if (c > 0.01 && air < 0.5) {
-      P.root[1] += 1.9 * c; P.lean += 0.12 * c;
-      P.fN = [lerp(P.fN[0], 2.6, c), lerp(P.fN[1], 0, c)]; P.fF = [lerp(P.fF[0], -2.4, c), lerp(P.fF[1], 0, c)];
-      const hN = pose === 'crouch' ? [2.4, -7.0] : [7.4, -8.4], hF = pose === 'crouch' ? [-8.4, -9.2] : [-7.6, -8.6];
-      P.hN = [lerp(P.hN[0], hN[0], c), lerp(P.hN[1], hN[1], c)]; P.hF = [lerp(P.hF[0], hF[0], c), lerp(P.hF[1], hF[1], c)];
-      P.eN = pose === 'crouch' ? ELB_BACK : N(0.2, 1); P.eF = N(-0.3, 1); P.pN = 0; P.pF = 0;
+      P.root[1] += 1.9 * c; P.lean += 0.1 * c;
+      P.fN = L2(P.fN, [2.6, 0], c); P.fF = L2(P.fF, [-2.4, 0], c);
+      const hN = pose === 'crouch' ? [6.4, -6.6] : [7.8, -7.4], hF = pose === 'crouch' ? [-7.9, -7.0] : [-7.8, -7.4];
+      P.hN = L2(P.hN, hN, c); P.hF = L2(P.hF, hF, c);
+      P.eN = ELB; P.eF = ELBF;
+      P.pN = 0; P.pF = 0;
     }
-    if (pose === 'armsUp') { // victory: hop with both arms raised from the shoulders
+    if (pose === 'armsUp') { // victory: hop, both arms raised up-and-out from the shoulders
       const hp = Math.abs(Math.sin(t * 0.11)), pump = Math.sin(t * 0.22) * 0.5;
-      P.root = [0, -hp * 3.0]; P.lean = -0.04; P.tilt = -0.08 + Math.sin(t * 0.11) * 0.05;
-      P.hN = [SHN[0] + 5.0, SHN[1] - 3.9 + pump]; P.hF = [SHF[0] - 4.9, SHF[1] - 3.9 - pump];
-      P.eN = N(1, 0.4); P.eF = N(-1, 0.4);
+      P.root = [0, -hp * 3.0]; P.lean = -0.03; P.tilt = -0.06 + Math.sin(t * 0.11) * 0.04;
+      P.hN = [SHN[0] + 4.6, SHN[1] - 4.6 + pump * 0.5]; P.hF = [SHF[0] - 4.6, SHF[1] - 4.6 - pump * 0.5];
+      P.eN = OUTN; P.eF = OUTF;
       P.fN = [2.0, -hp * 1.2]; P.fF = [-1.9, -hp * 0.6]; P.pN = hp * 0.2; P.pF = 0;
     }
-    if (pose === 'dead') { // cartoon knock-out: thrown back, arms flung out, one leg kicked up
-      P.root = [0, 0.4]; P.lean = -0.28; P.tilt = -0.42;
-      P.hN = [9.2, -14.2]; P.hF = [-8.9, -14.6]; P.eN = N(0.2, 1); P.eF = N(-0.2, 1);
-      P.fN = [4.6, -2.6]; P.fF = [-2.2, 0]; P.kN = N(1, -0.4); P.pN = -0.7; P.pF = 0.2;
+    if (pose === 'dead') { // cartoon knock-out flop: arms and legs splayed out from the joints
+      P.root = [0, 0]; P.lean = -0.12; P.tilt = -0.3;
+      P.hN = [10.2, -11.2]; P.hF = [-10.0, -11.6]; P.eN = N(0.3, -1); P.eF = N(-0.3, -1);
+      P.fN = [4.8, -2.2]; P.fF = [-3.6, 0]; P.kN = N(1, -0.4); P.kF = N(-0.4, -1); P.pN = -0.5; P.pF = 0.3;
     }
-    if (pose === 'hammer') { // two-handed overhead swing: wind-up behind the head -> slam in front
+    if (pose === 'hammer') { // both hands on the handle in front of the torso; mallet arcs up in front of the head
       let hk;
-      if (o.swing != null) hk = 1 - o.swing;
+      if (o.swing != null) hk = clamp(o.swing, 0, 1);
       else { const k = 0.5 + 0.5 * Math.sin((t * 0.45) % TAU); hk = ss(Math.pow(k, 0.7)); }
-      const ang = lerp(0.62, -2.1, hk), d = [Math.cos(ang), Math.sin(ang)];
-      const g = [lerp(0.6, -1.4, hk), lerp(-8.2, -11.3, hk)];
-      P.hammer = { g, ang };
-      P.hN = [g[0] + d[0] * 0.9, g[1] + d[1] * 0.9]; P.hF = [g[0] - d[0] * 1.4, g[1] - d[1] * 1.4];
-      P.eN = N(0.2, 1); P.eF = N(-0.5, 1); P.farFront = true;
-      P.lean = lerp(0.16, -0.1, hk); P.root = [0, lerp(0.7, 0, hk)]; P.tilt = lerp(0.1, -0.06, hk);
+      const ang = lerp(0.45, -0.45, hk), d = [Math.cos(ang), Math.sin(ang)];
+      const f = L2([2.0, -8.6], [2.7, -9.4], hk); // far (lower) hand on the handle
+      P.hammer = { g: [f[0] + d[0] * 0.6, f[1] + d[1] * 0.6], ang };
+      P.hF = f; P.hN = [f[0] + d[0] * 1.5, f[1] + d[1] * 1.5];
+      P.eN = N(0.35, 1); P.eF = N(-0.2, 1);
+      P.lean = lerp(0.12, -0.05, hk); P.root = [0, lerp(0.6, 0, hk)]; P.tilt = lerp(0.06, -0.04, hk);
       P.fN = [2.8, 0]; P.fF = [-2.4, 0]; P.pN = 0; P.pF = 0;
     }
     return P;
   }
 
-  function drawSide(ctx, key, s, st, o) {
-    const P = poseSide(o, st);
+  function drawFront(ctx, key, s, st, o) {
+    const P = poseFront(o, st);
     const t = o.t || 0;
     ctx.save();
     ctx.translate(P.root[0], P.root[1]);
     ctx.translate(HIPC[0], HIPC[1]); ctx.rotate(P.lean); ctx.translate(-HIPC[0], -HIPC[1]);
-    // feet are ground-space -> body-local
     const inv = f => { const dx = f[0] - P.root[0] - HIPC[0], dy = f[1] - P.root[1] - HIPC[1], c = Math.cos(-P.lean), sn = Math.sin(-P.lean); return [dx * c - dy * sn + HIPC[0], dx * sn + dy * c + HIPC[1]]; };
     const FN = inv(P.fN), FF = inv(P.fF);
     const br = 1 + Math.sin(t * 0.075) * 0.02 * (1 - st.mv);
     const headXf = () => { ctx.translate(NK[0], NK[1] + (br - 1) * -4); ctx.rotate(P.tilt); };
-    // 1. head, full (back/side hair sits behind everything)
-    ctx.save(); headXf(); drawHead(ctx, key, false, s.skin, false); ctx.restore();
-    // 2. far leg, far arm (behind torso unless reaching forward)
-    leg(ctx, s, HPF, FF, P.kF, true, P.pF);
-    if (!P.farFront) arm(ctx, s, SHF, P.hF, P.eF, true, false);
-    // 3. near leg (thigh top tucks under the shirt hem), torso + outfit, coat skirt
-    leg(ctx, s, HPN, FN, P.kN, false, P.pN);
-    torsoFront(ctx, s, st, br);
-    skirtFront(ctx, s, st);
-    if (P.farFront) arm(ctx, s, SHF, P.hF, P.eF, true, false);
-    if (P.hammer) hammer(ctx, o.theme, P.hammer.g[0], P.hammer.g[1], P.hammer.ang);
-    // 4. face + crown redrawn on top of the body
-    ctx.save(); headXf(); drawHead(ctx, key, false, s.skin, true); ctx.restore();
-    if (o.pose === 'dead') dizzy(ctx, t);
-    // 5. near arm, front-most
-    arm(ctx, s, SHN, P.hN, P.eN, false, !!s.hook);
+    // 1. head, full: side/back hair sits behind the body
+    if (part('headB')) { ctx.save(); headXf(); drawHead(ctx, key, false, s.skin, false); ctx.restore(); }
+    // 2. legs (thigh tops tuck under the shirt hem)
+    leg(ctx, s, HPF, FF, P.kF, 'legF', P.pF);
+    leg(ctx, s, HPN, FN, P.kN, 'legN', P.pN);
+    // 3. torso + outfit, coat skirt over the thighs
+    if (part('torso')) { torsoFront(ctx, s, st, br); skirtFront(ctx, s, st); }
+    // 4. face + crown on top of the body
+    if (part('headT')) { ctx.save(); headXf(); drawHead(ctx, key, false, s.skin, true); ctx.restore(); }
+    // 5. hammer, then both arms on top so the hands wrap the handle
+    if (P.hammer && part('hammer')) hammer(ctx, o.theme, P.hammer.g[0], P.hammer.g[1], P.hammer.ang);
+    if (o.pose === 'dead' && !DBG) dizzy(ctx, t);
+    arm(ctx, s, SHF, P.hF, P.eF, 'armF', false);
+    arm(ctx, s, SHN, P.hN, P.eN, 'armN', !!s.hook);
+    MK = null;
     ctx.restore();
   }
 
+  // ---------- back view (climbing) ----------
+  // hands on the rails (x = ±7) below the hair line, elbows out, feet on the rungs; contralateral.
+  const SHBL = [-4.8, -12.1], SHBR = [4.8, -12.1];
   function drawBack(ctx, key, s, st, o) {
     const ph = o.anim || 0, sn = Math.sin(ph);
+    const hi = CLIMB_HI[key] || -12, lo = hi + 2.8;
     ctx.save();
-    ctx.translate(sn * 0.3, -Math.abs(Math.cos(ph)) * 0.3);
-    // contralateral climb: left hand up with right foot up
-    const fL = [-2.0, -Math.max(0, -sn) * 3.0], fR = [2.0, -Math.max(0, sn) * 3.0];
-    leg(ctx, s, [-1.6, -6.6], fL, N(-1, 0.2), false, 0, true);
-    leg(ctx, s, [1.6, -6.6], fR, N(1, 0.2), false, 0, true);
-    torsoBack(ctx, s, st.cloth);
-    ctx.save(); ctx.translate(0, -14.0); ctx.rotate(sn * 0.03); drawHead(ctx, key, true, s.skin, false); ctx.restore();
-    // both hands on the ladder rails (x = ±6.6), alternating reach
-    const hL = [-6.6, -15.5 - sn * 3.0], hR = [6.6, -15.5 + sn * 3.0];
-    arm(ctx, s, [-3.7, -12.7], hL, N(-1, 0.6), false, false);
-    arm(ctx, s, [3.7, -12.7], hR, N(1, 0.6), false, !!s.hook);
+    ctx.translate(sn * 0.25, -Math.abs(Math.cos(ph)) * 0.3);
+    const fL = [-2.2, -Math.max(0, sn) * 3.0], fR = [2.2, -Math.max(0, -sn) * 3.0];
+    leg(ctx, s, [-1.6, -6.6], fL, N(-1, 0.2), 'legF', 0, true);
+    leg(ctx, s, [1.6, -6.6], fR, N(1, 0.2), 'legN', 0, true);
+    if (part('torso')) torsoBack(ctx, s, st.cloth, BACKLIFT[key] || 0);
+    const hL = [-CLIMB_X, lerp(hi, lo, (1 + sn) / 2)], hR = [CLIMB_X, lerp(hi, lo, (1 - sn) / 2)];
+    arm(ctx, s, SHBL, hL, N(-1, 0.25), 'armF', false);
+    arm(ctx, s, SHBR, hR, N(1, 0.25), 'armN', !!s.hook);
+    if (part('headT')) { ctx.save(); ctx.translate(0, -15.0 - (BACKLIFT[key] || 0)); ctx.rotate(sn * 0.03); drawHead(ctx, key, true, s.skin, false); ctx.restore(); }
+    MK = null;
     ctx.restore();
   }
 
@@ -2384,18 +2431,18 @@ const Hero = (() => {
     if (o.squash) { sx = 1 + o.squash * 0.1; sy = 1 - o.squash * 0.08; }
     else if (st.air > 0.05 && !climbing) { const v = clamp(Math.abs(st.vyS) / 6, 0, 1) * st.air; sx = 1 - v * 0.06; sy = 1 + v * 0.08; }
     if (o.scale) { sx *= o.scale; sy *= o.scale; }
-    if (!climbing && o.shadow !== false && o.pose !== 'dead') {
+    if (!climbing && o.shadow !== false && o.pose !== 'dead' && !DBG) {
       ctx.fillStyle = 'rgba(0,0,0,' + (0.32 - st.air * 0.14) + ')';
       ctx.beginPath(); ctx.ellipse(0, 0.5, (9 - st.air * 3) * (o.scale || 1), 2.4 * (o.scale || 1), 0, 0, TAU); ctx.fill();
     }
     ctx.scale(sx * (climbing ? 1 : facing), sy);
     if (o.rot) { ctx.translate(0, -12); ctx.rotate(o.rot); ctx.translate(0, 12); }
     if (climbing) drawBack(ctx, key, s, st, o);
-    else drawSide(ctx, key, s, st, o);
+    else drawFront(ctx, key, s, st, o);
     ctx.restore();
   }
 
-  return { draw, S, reset: id => { delete ST[id]; } };
+  return { draw, S, reset: id => { delete ST[id]; }, debug: d => { DBG = d || null; MK = null; }, CLIMB_HI, BACKLIFT, setClimbX: x => { CLIMB_X = x; } };
 })();
 if (typeof Art !== 'undefined') { Art.drawHero = Hero.draw; }
 
