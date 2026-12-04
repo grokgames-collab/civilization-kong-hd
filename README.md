@@ -15,6 +15,10 @@ The download is one self-contained HTML file. Open it in any modern browser and 
 ### Hand-drawn hero cast
 ![Character lineup](screens/character_lineup.jpg)
 
+### Hero sprite sheet
+
+![Hero sprite sheet](screens/spritesheet.jpg)
+
 ### Zahi Hawass
 ![Zahi Hawass](screens/zahi.jpg)
 
